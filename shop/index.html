@@ -148,6 +148,24 @@ body.ready .cd{opacity:1}
 .cd i{font:500 9.5px/1 var(--ui);font-style:normal;letter-spacing:.18em;
   text-transform:uppercase;color:rgba(255,255,255,.4)}
 
+/* ── чёрная пятница ──────────────────────────────────────── */
+/* Баннер стоит ПЕРЕД кнопкой: сначала предложение, потом действие. */
+.sale{display:grid;justify-items:center;gap:12px;margin:0 0 24px;
+  opacity:0;transition:opacity .6s ease .3s}
+body.ready .sale{opacity:1}
+.sale[hidden]{display:none}
+.sale .cd{margin-top:0}
+.saletag{font:700 10.5px/1 var(--ui);letter-spacing:.22em;text-transform:uppercase;
+  padding:8px 15px;border-radius:999px;border:1px solid rgba(255,255,255,.34);color:#fff}
+/* Цена бокса под кнопкой — иначе скидка на него видна только в корзине. */
+.heroprice{margin-top:14px;font:600 14px/1 var(--ui);color:#fff;
+  opacity:0;transition:opacity .6s ease .35s}
+body.ready .heroprice{opacity:1}
+.heroprice:empty{display:none}
+/* Старая цена приглушена и тоньше новой: взгляд должен цепляться за новую. */
+.pprice s,.cprice s,.heroprice s{margin-right:7px;color:rgba(255,255,255,.34);
+  text-decoration-thickness:1px}
+
 /* «Coming soon» — не кнопка, а объявление: приглушена, без отклика на наведение */
 .shopnow.soon{opacity:1;cursor:default;border-color:rgba(255,255,255,.14);
   background:rgba(255,255,255,.05);color:rgba(255,255,255,.7)}
@@ -764,7 +782,12 @@ dialog.doc .body .todo{display:inline-block;padding:2px 8px;border-radius:7px;ba
 
 <main class="hero">
   <h1 class="sr">Never Land — collector's box by Sимптом</h1>
+  <div class="sale" id="sale" hidden>
+    <span class="saletag">Black Friday</span>
+    <p class="cd" id="saleCd"></p>
+  </div>
   <button type="button" class="shopnow buybox" id="shopNow" aria-haspopup="dialog" aria-controls="co">Buy box</button>
+  <p class="heroprice" data-price></p>
   <p class="cd" id="cd" hidden></p>
   <a class="inside" href="#products" id="toInside">What's inside</a>
 </main>
@@ -1229,12 +1252,15 @@ const CFG = {
      всё равно считает воркер, подделать с сайта нельзя. sized — спрашиваем
      размер в корзине. Порядок задаёт порядок строк в корзине. */
   catalogue:[
-    { code:'box',      title:'Never Land Box', uah:3799, sized:true,  img:'img/box-order.webp' },
-    { code:'tee',      title:'Футболка',       uah:1750, sized:true,  img:'img/p-tee-1.webp' },
-    { code:'keychain', title:'Брелок',         uah:1099, sized:false, img:'img/p-brelok.webp' },
-    { code:'disk',     title:'Диск',           uah:799,  sized:false, img:'img/p-disk.webp' },
-    { code:'sticker',  title:'Стікерпак',      uah:399,  sized:false, img:'img/p-stickers.webp' },
+    { code:'box',      title:'Never Land Box', uah:2799, old:3799, sized:true,  img:'img/box-order.webp' },
+    { code:'tee',      title:'Футболка',       uah:1499, old:1750, sized:true,  img:'img/p-tee-1.webp' },
+    { code:'keychain', title:'Брелок',         uah:899,  old:1099, sized:false, img:'img/p-brelok.webp' },
+    { code:'disk',     title:'Диск',           uah:649,  old:799,  sized:false, img:'img/p-disk.webp' },
+    { code:'sticker',  title:'Стікерпак',      uah:299,  old:399,  sized:false, img:'img/p-stickers.webp' },
   ],
+  /* Докуда идёт чёрная пятница. Настоящий срок всё равно за воркером —
+     здесь он только чтобы счётчик шёл до ответа сервера. */
+  saleUntil:'2026-12-03T23:59:59+02:00',
   sizes:['S','M','L','XL'],
 };
 
@@ -1417,7 +1443,7 @@ function rowHtml(l,editable){
   const name=p.title+((!editable&&l.size)?' · '+l.size:'');
   return '<div class="cartrow">'
     +'<img src="'+p.img+'" alt="" width="62" height="62" loading="lazy">'
-    +'<div><h4>'+name+'</h4><span class="cprice">'+fmtUAH(p.uah)+'</span>'+sz+'</div>'
+    +'<div><h4>'+name+'</h4><span class="cprice">'+priceHtml(p)+'</span>'+sz+'</div>'
     +(editable
       ?'<button type="button" class="rm" data-rm="'+l.code+'" aria-label="Remove '+p.title+'">✕</button>'
       :'<span></span>')
@@ -1453,10 +1479,17 @@ const setPlace=t=>{ $('place').querySelector('.pl-t').textContent=t; };
 /* незаполненную заглушку адреса воркера считаем «оплата не подключена» */
 const API=/YOUR-SUBDOMAIN/.test(CFG.order.api||'')?'':(CFG.order.api||'').replace(/\/+$/,'');
 const apiGet=path=>fetch(API+path).then(r=>{if(!r.ok) throw new Error(r.status); return r.json();});
+/* Старая цена рисуется, только если она действительно больше новой —
+   иначе после акции осталась бы зачёркнутая цена, равная текущей. */
+const priceHtml=p=>(p&&p.old>p.uah)
+  ? '<s>'+fmtUAH(p.old)+'</s>'+fmtUAH(p.uah)
+  : fmtUAH(p?p.uah:0);
 const paintPrice=()=>{
-  document.querySelectorAll('[data-price]').forEach(el=>el.textContent=fmtUAH(priceUAH));
+  const box=prodOf('box');
+  document.querySelectorAll('[data-price]').forEach(el=>{
+    el.innerHTML=box?priceHtml(box):fmtUAH(priceUAH); });
   document.querySelectorAll('[data-price-for]').forEach(el=>{
-    const p=prodOf(el.dataset.priceFor); if(p) el.textContent=fmtUAH(p.uah);
+    const p=prodOf(el.dataset.priceFor); if(p) el.innerHTML=priceHtml(p);
   });
 };
 /* какие размеры ещё можно купить — решает сервер, на сайте остатки не хранятся */
@@ -1487,6 +1520,31 @@ function paintCountdown(){
   };
   el.hidden=false; draw();
   cdTimer=setInterval(draw,1000);
+}
+
+/* Сервер шлёт срок числом, страница держит его строкой — принимаем оба. */
+const whenMs=v=>{ if(!v) return 0; const n=Number(v);
+  return Number.isFinite(n)&&n>0?n:(Date.parse(v)||0); };
+let saleUntil=whenMs(CFG.saleUntil);
+let saleTimer=0;
+/* Когда акция кончится — цены сами не возвращаем, а переспрашиваем сервер:
+   он один решает, по какой цене продавать. */
+function paintSale(){
+  const box=$('sale'), el=$('saleCd');
+  clearInterval(saleTimer);
+  if(!saleUntil||saleUntil<=Date.now()){ box.hidden=true; return; }
+  const L=[['Days',86400000],['Hrs',3600000],['Min',60000],['Sec',1000]];
+  const draw=()=>{
+    let left=saleUntil-Date.now();
+    if(left<=0){
+      clearInterval(saleTimer); box.hidden=true;
+      if(API) apiGet('/config').then(applyConfig).catch(()=>{});
+      return;
+    }
+    el.innerHTML=L.map(([n,ms])=>{ const v=Math.floor(left/ms); left-=v*ms;
+      return '<span><b>'+String(v).padStart(2,'0')+'</b><i>'+n+'</i></span>'; }).join('');
+  };
+  box.hidden=false; draw(); saleTimer=setInterval(draw,1000);
 }
 
 /* Пришёл склад — выбрасываем из корзины то, что успели разобрать, пока
@@ -1607,7 +1665,7 @@ cof.addEventListener('change',e=>{
   if(e.target.name==='pay'){ $('pay').classList.remove('bad'); $('e-pay').textContent=''; labelPlace(); }
   if(e.target.name==='net'){ $('net').classList.remove('bad'); $('e-net').textContent=''; }
 });
-if(API) apiGet('/config').then(c=>{
+function applyConfig(c){
   if(c.priceUAH){ priceUAH=c.priceUAH; }
   /* Каталог с сервера главнее: цену и состав витрины меняют там, не трогая сайт.
      Картинки остаются местные — их сервер не знает. */
@@ -1617,10 +1675,13 @@ if(API) apiGet('/config').then(c=>{
   if(c.payments===false) payments=false;
   if(typeof c.soon==='boolean') soon=c.soon;
   openAt=Number(c.openAt)||0;
-  paintPrice(); paintPay(); labelPlace(); loadStock(); paintCountdown();
-}).catch(()=>{});
+  saleUntil=whenMs(c.saleUntil);
+  paintPrice(); paintPay(); labelPlace(); loadStock(); paintCountdown(); paintSale();
+  paintCart();   // в корзине цены тоже могли смениться
+}
+if(API) apiGet('/config').then(applyConfig).catch(()=>{});
 loadCart();
-paintPrice(); paintCart(); paintCountdown();   // до ответа сервера считаем по странице
+paintPrice(); paintCart(); paintCountdown(); paintSale();   // до ответа сервера считаем по странице
 loadStock();
 
 /* ── панель корзины ── */
